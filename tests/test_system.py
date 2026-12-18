@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from src.inference import PackageClassifier, preprocess_pil_image
+from src.inference import PackageClassifier, load_rgb_image_safe, preprocess_pil_image
 from src.notifier import WMSLogger, send_telegram_alert
 from src.prepare_data import split_dataset, validate_image_file
 
@@ -54,6 +54,15 @@ class TestGHTKPackageSystem(unittest.TestCase):
         self.assertLessEqual(res.confidence, 1.0)
         self.assertGreaterEqual(res.inference_ms, 0.0)
 
+    def test_unit_load_rgb_image_safe_handles_corrupt_and_import_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_file = Path(tmp) / "anh_hong.jpg"
+            bad_file.write_text("not a real jpeg", encoding="utf-8")
+            self.assertIsNone(load_rgb_image_safe(bad_file))
+
+        with patch("src.inference.Image.open", side_effect=ImportError("No module named 'pi_heif'")):
+            self.assertIsNone(load_rgb_image_safe("dummy.jpg"))
+
     # =========================================================================
     # 2. INTEGRATION TESTS (Kiểm thử kết nối dữ liệu, WMS Logger, Telegram)
     # =========================================================================
@@ -87,6 +96,13 @@ class TestGHTKPackageSystem(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["package_id"], "GHTK-TEST01")
             self.assertIn("Tam dung giao", rows[0]["wms_status"])
+
+    def test_integration_wms_logger_shares_module_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "wms_incidents.csv"
+            logger_a = WMSLogger(log_file)
+            logger_b = WMSLogger(log_file)
+            self.assertIs(logger_a._lock, logger_b._lock)
 
     @patch("src.notifier.requests.post")
     def test_integration_telegram_alert_mocked(self, mock_post: MagicMock):

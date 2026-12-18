@@ -13,9 +13,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from PIL import Image, ImageOps, UnidentifiedImageError
 
-from src.inference import PackageClassifier
+from src.inference import PackageClassifier, load_rgb_image_safe
 from src.notifier import WMSLogger, send_telegram_alert
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -80,11 +79,9 @@ with col_left:
         uploaded = st.camera_input("Chụp ảnh kiện hàng tại trạm soi")
 
     if uploaded is not None:
-        try:
-            pil_image = ImageOps.exif_transpose(Image.open(uploaded)).convert("RGB")
-        except (UnidentifiedImageError, ImportError, OSError, ValueError):
+        pil_image = load_rgb_image_safe(uploaded)
+        if pil_image is None:
             st.error("Tệp tải lên không phải ảnh hợp lệ hoặc bị hỏng. Vui lòng chọn ảnh khác.")
-            pil_image = None
 
         if pil_image is not None:
             st.image(pil_image, caption="Ảnh kiện hàng đầu vào", use_container_width=True)

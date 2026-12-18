@@ -9,12 +9,20 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 LABELS = ("Kien_Nguyen_Ven", "Kien_Mop_Rach")
+
+
+def load_rgb_image_safe(source) -> Optional[Image.Image]:
+    """Đọc ảnh, tự động xoay theo thẻ EXIF và chuyển RGB; trả về None nếu tệp hỏng hoặc thiếu bộ giải mã."""
+    try:
+        return ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+    except (UnidentifiedImageError, ImportError, OSError, ValueError):
+        return None
 
 
 @dataclass

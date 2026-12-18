@@ -14,6 +14,7 @@ from typing import Dict, Optional
 import requests
 
 VN_TZ = timezone(timedelta(hours=7))
+_CSV_LOCK = threading.Lock()
 
 
 class WMSLogger:
@@ -31,7 +32,7 @@ class WMSLogger:
 
     def __init__(self, log_path: Path) -> None:
         self.log_path = log_path
-        self._lock = threading.Lock()
+        self._lock = _CSV_LOCK
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
             if not self.log_path.exists():

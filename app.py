@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from src.inference import PackageClassifier
 from src.notifier import WMSLogger, send_telegram_alert
@@ -36,6 +36,16 @@ def _find_best_model(models_dir: Path) -> Path | None:
     return candidates[0] if candidates else None
 
 
+def _get_secret(key: str) -> str:
+    val = os.getenv(key, "").strip()
+    if val:
+        return val
+    try:
+        return str(st.secrets.get(key, "")).strip()
+    except Exception:
+        return ""
+
+
 @st.cache_resource
 def load_classifier(model_path_str: str | None) -> PackageClassifier:
     path = Path(model_path_str) if model_path_str else None
@@ -52,7 +62,6 @@ with st.sidebar:
 
     selected_model = _find_best_model(PROJECT_ROOT / "Mô hình đã train")
     classifier = load_classifier(str(selected_model) if selected_model else None)
-    classifier.damage_threshold = threshold
     st.info(f"**Model đang chạy:** `{classifier.backend}`")
 
 log_file = PROJECT_ROOT / "Data hộp" / "wms_incidents.csv"
@@ -71,55 +80,76 @@ with col_left:
         uploaded = st.camera_input("Chụp ảnh kiện hàng tại trạm soi")
 
     if uploaded is not None:
-        pil_image = ImageOps.exif_transpose(Image.open(uploaded)).convert("RGB")
-        st.image(pil_image, caption="Ảnh kiện hàng đầu vào", use_container_width=True)
+        try:
+            pil_image = ImageOps.exif_transpose(Image.open(uploaded)).convert("RGB")
+        except (UnidentifiedImageError, OSError, ValueError):
+            st.error("Tệp tải lên không phải ảnh hợp lệ hoặc bị hỏng. Vui lòng chọn ảnh khác.")
+            pil_image = None
 
-        if st.button("🔍 Phân tích kiện hàng", type="primary"):
-            result = classifier.predict(pil_image)
-            pkg_id = f"GHTK-{uuid.uuid4().hex[:8].upper()}"
+        if pil_image is not None:
+            st.image(pil_image, caption="Ảnh kiện hàng đầu vào", use_container_width=True)
 
-            wms_logger.log_event(
-                package_id=pkg_id,
-                label=result.raw_class,
-                confidence=result.confidence,
-                inference_ms=result.inference_ms,
-                is_damaged=result.is_damaged,
+            if st.button("🔍 Phân tích kiện hàng", type="primary"):
+                result = classifier.predict(pil_image, damage_threshold=threshold)
+                pkg_id = f"GHTK-{uuid.uuid4().hex[:8].upper()}"
+
+                wms_logger.log_event(
+                    package_id=pkg_id,
+                    label=result.raw_class,
+                    confidence=result.confidence,
+                    inference_ms=result.inference_ms,
+                    is_damaged=result.is_damaged,
+                )
+
+                telegram_status = None
+                if result.is_damaged and enable_telegram:
+                    buf = io.BytesIO()
+                    pil_image.save(buf, format="JPEG")
+                    resp = send_telegram_alert(
+                        bot_token=_get_secret("TELEGRAM_BOT_TOKEN"),
+                        chat_id=_get_secret("TELEGRAM_CHAT_ID"),
+                        caption=(
+                            f"🚨 [GHTK HUB] Phát hiện kiện hàng MÓP RÁCH!\n"
+                            f"Mã: {pkg_id} | Độ tin cậy: {result.confidence * 100:.1f}%"
+                        ),
+                        image_bytes=buf.getvalue(),
+                    )
+                    telegram_status = resp
+
+                st.session_state["last_result"] = {
+                    "pkg_id": pkg_id,
+                    "result": result,
+                    "telegram_status": telegram_status,
+                }
+                if telegram_status is not None and telegram_status.get("ok"):
+                    st.toast("Đã gửi cảnh báo Telegram thành công!", icon="✅")
+
+with col_right:
+    if "last_result" in st.session_state:
+        st.subheader("2. Kết quả phân loại & Tác động WMS")
+        last = st.session_state["last_result"]
+        res = last["result"]
+        pkg_id = last["pkg_id"]
+        if res.is_damaged:
+            st.error(
+                f"🚨 **CẢNH BÁO: KIỆN HÀNG MÓP RÁCH (`damaged` — {res.confidence * 100:.1f}%)**\n\n"
+                f"- Mã vận đơn: `{pkg_id}`\n"
+                f"- Thời gian suy luận: `{res.inference_ms} ms`\n"
+                f"- Hành động: Kích hoạt cần gạt đẩy sang line **Xử lý sự cố** & cập nhật WMS."
             )
-
-            with col_right:
-                st.subheader("2. Kết quả phân loại & Tác động WMS")
-                if result.is_damaged:
-                    st.error(
-                        f"🚨 **CẢNH BÁO: KIỆN HÀNG MÓP RÁCH (`damaged` — {result.confidence * 100:.1f}%)**\n\n"
-                        f"- Mã vận đơn: `{pkg_id}`\n"
-                        f"- Thời gian suy luận: `{result.inference_ms} ms`\n"
-                        f"- Hành động: Kích hoạt cần gạt đẩy sang line **Xử lý sự cố** & cập nhật WMS."
-                    )
-                    if enable_telegram:
-                        buf = io.BytesIO()
-                        pil_image.save(buf, format="JPEG")
-                        bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "") or st.secrets.get("TELEGRAM_BOT_TOKEN", "")
-                        chat_id = os.getenv("TELEGRAM_CHAT_ID", "") or st.secrets.get("TELEGRAM_CHAT_ID", "")
-                        resp = send_telegram_alert(
-                            bot_token=str(bot_token),
-                            chat_id=str(chat_id),
-                            caption=(
-                                f"🚨 [GHTK HUB] Phát hiện kiện hàng MÓP RÁCH!\n"
-                                f"Mã: {pkg_id} | Độ tin cậy: {result.confidence * 100:.1f}%"
-                            ),
-                            image_bytes=buf.getvalue(),
-                        )
-                        if resp.get("ok"):
-                            st.toast("Đã gửi cảnh báo Telegram thành công!", icon="✅")
-                        else:
-                            st.warning(f"Chưa gửi được Telegram: {resp.get('error')}")
+            tele = last["telegram_status"]
+            if tele is not None:
+                if tele.get("ok"):
+                    st.caption("✅ Đã gửi cảnh báo Telegram thành công.")
                 else:
-                    st.success(
-                        f"✅ **KIỆN HÀNG NGUYÊN VẸN (`intact` — {result.confidence * 100:.1f}%)**\n\n"
-                        f"- Mã vận đơn: `{pkg_id}`\n"
-                        f"- Thời gian suy luận: `{result.inference_ms} ms`\n"
-                        f"- Hành động: Tiếp tục chạy vào bao hàng để giao."
-                    )
+                    st.warning(f"Chưa gửi được Telegram: {tele.get('error')}")
+        else:
+            st.success(
+                f"✅ **KIỆN HÀNG NGUYÊN VẸN (`intact` — {res.confidence * 100:.1f}%)**\n\n"
+                f"- Mã vận đơn: `{pkg_id}`\n"
+                f"- Thời gian suy luận: `{res.inference_ms} ms`\n"
+                f"- Hành động: Tiếp tục chạy vào bao hàng để giao."
+            )
 
 st.divider()
 st.subheader("3. Nhật ký đồng bộ WMS giả lập (Data hộp/wms_incidents.csv)")

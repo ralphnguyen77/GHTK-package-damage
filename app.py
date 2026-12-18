@@ -82,7 +82,7 @@ with col_left:
     if uploaded is not None:
         try:
             pil_image = ImageOps.exif_transpose(Image.open(uploaded)).convert("RGB")
-        except (UnidentifiedImageError, OSError, ValueError):
+        except (UnidentifiedImageError, ImportError, OSError, ValueError):
             st.error("Tệp tải lên không phải ảnh hợp lệ hoặc bị hỏng. Vui lòng chọn ảnh khác.")
             pil_image = None
 

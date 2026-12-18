@@ -117,8 +117,9 @@ class PackageClassifier:
             with torch.no_grad():
                 logits = self.model(tensor)
                 probs = torch.softmax(logits, dim=1)[0]
-                damaged_prob = float(probs[1].item())
-                intact_prob = float(probs[0].item())
+                # ImageFolder sắp xếp lớp theo alphabet: damaged = 0, intact = 1
+                damaged_prob = float(probs[0].item())
+                intact_prob = float(probs[1].item())
             is_damaged = damaged_prob >= threshold
             raw_class = "damaged" if is_damaged else "intact"
             label = "Kien_Mop_Rach" if is_damaged else "Kien_Nguyen_Ven"

@@ -6,6 +6,7 @@ cho dự án nhận diện kiện hàng GHTK.
 from __future__ import annotations
 
 import csv
+import threading
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Dict, Optional
@@ -30,11 +31,13 @@ class WMSLogger:
 
     def __init__(self, log_path: Path) -> None:
         self.log_path = log_path
+        self._lock = threading.Lock()
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.log_path.exists():
-            with self.log_path.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                writer.writeheader()
+        with self._lock:
+            if not self.log_path.exists():
+                with self.log_path.open("w", newline="", encoding="utf-8") as f:
+                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    writer.writeheader()
 
     def log_event(
         self,
@@ -62,9 +65,10 @@ class WMSLogger:
             "wms_status": wms_status,
             "action_taken": action_taken,
         }
-        with self.log_path.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            writer.writerow(row)
+        with self._lock:
+            with self.log_path.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                writer.writerow(row)
         return row
 
 

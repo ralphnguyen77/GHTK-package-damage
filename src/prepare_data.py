@@ -13,8 +13,8 @@ from typing import Dict, List, Tuple
 
 from PIL import Image, UnidentifiedImageError
 
-CLASSES = ("Kiện nguyên vẹn", "Kiện móp rách")
-SAFE_PREFIX = {"Kiện nguyên vẹn": "Kien_Nguyen_Ven", "Kiện móp rách": "Kien_Mop_Rach"}
+CLASSES = ("intact", "damaged")
+SAFE_PREFIX = {"intact": "intact", "damaged": "damaged"}
 VALID_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 
@@ -108,9 +108,9 @@ def split_dataset(
 
 def main() -> None:
     project_root = Path(__file__).resolve().parent.parent
-    raw_dir = project_root / "Dữ liệu" / "Ảnh gốc"
-    processed_dir = project_root / "Dữ liệu" / "Đã chia Train Val Test"
-    docs_dir = project_root / "Tài liệu báo cáo"
+    raw_dir = project_root / "Data hộp" / "damaged-and-intact-packages"
+    processed_dir = project_root / "Data hộp" / "Đã chia Train Val Test"
+    docs_dir = project_root / "Kết quả Colab"
     docs_dir.mkdir(parents=True, exist_ok=True)
 
     stats = split_dataset(raw_dir=raw_dir, processed_dir=processed_dir)
